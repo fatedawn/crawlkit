@@ -1,0 +1,9 @@
+# 统一换行，避免 Windows 克隆后整仓 diff
+* text=auto eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.sqlite binary
+*.png binary

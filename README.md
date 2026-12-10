@@ -51,6 +51,9 @@ python -m venv .venv && . .venv/Scripts/activate     # Windows: .venv\Scripts\ac
 pip install -e ".[dev]"
 ```
 
+> Python 3.12 的 venv 不再自带 setuptools，若 `pip install -e` 报 `Cannot import 'setuptools.build_meta'`，
+> 先 `pip install setuptools` 再重试（或让 pip 走默认源，构建隔离会自动装）。
+
 先确认环境：
 
 ```bash
