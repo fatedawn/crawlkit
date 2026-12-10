@@ -1,0 +1,51 @@
+# 示例：一个完全公开的 Discourse 站，用来验证「非登录态」通道。
+#
+# 这是新用户第一次跑 crawlkit 时最该先试的 profile：
+#   python -m crawlkit doctor                    # 看匿名可达性
+#   python -m crawlkit run -s meta-discourse --days 7 --max-topics 20
+#
+# 它不需要 bsk、不需要浏览器、不需要任何账号 —— 匿名 HTTP 就能拿到
+# /latest.json 与 /search.json。engine: auto 会先探一次匿名，
+# 探通了就绝不启浏览器（省掉每条约 1.2s 的进程开销）。
+name: meta-discourse
+base_url: https://meta.discourse.org
+engine: auto
+probe_path: /latest.json
+
+list_sources:
+  - kind: latest
+    cat: latest
+    pages: 2
+
+detail:
+  url_tpl: /t/{id}.json
+  posts: 3
+  max_chars: 8000
+
+prefilter:
+  keywords: []
+  min_replies: 0
+  min_views: 0
+
+extract:
+  base64_scan: false
+  ignore:
+    - meta.discourse.org
+    - github.com
+  rules:
+    - kind: repo
+      name: github
+      pattern: 'https?://github\.com/([A-Za-z0-9_.\-]+)/([A-Za-z0-9_.\-]+)'
+      template: '{1}/{2}'
+    - kind: domain
+      name: any_host
+      pattern: '(?<![\w.\-])([a-z0-9][a-z0-9\-]{0,62}\.(?:com|io|org|net|dev|app|ai))(?![\w.\-])'
+
+report:
+  title: meta.discourse.org 近况
+  key_days: 2
+  kinds:
+    repo:
+      title: GitHub 项目
+    domain:
+      title: 域名

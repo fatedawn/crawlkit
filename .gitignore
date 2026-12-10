@@ -1,0 +1,29 @@
+# 运行时产物：数据、报告、会话缓存都不进仓库
+data/
+reports/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+.bsk_session
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地临时
+*.log
+tmp/

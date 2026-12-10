@@ -1,0 +1,157 @@
+# linux.do（L 站）profile
+#
+# 抓法：Discourse 原生 JSON 接口，通过 bsk 在已登录的 Edge 里发 fetch ——
+# 这是唯一稳定穿过 CF 的通道（ruyijs 默认配置实测过不了）。
+#
+# 分类 id 来自 /categories.json（2026-12 实测）。注意：id 是 category 的整数 id，
+# 别把它和 topic_count 搞混 —— 早先记的 134020/291920/20923 那些其实是帖子数，
+# 拿它拼 URL 会一路 404。
+#   develop 4 / gossip 11 / resource 14 / news 34 / welfare 36 / credit 106
+name: linuxdo
+base_url: https://linux.do
+engine: bsk
+engine_opts:
+  scope: ldi
+  # 连续约 60 个请求会被 CF 拦到 403（Just a moment）；
+  # 每 12 个回 /latest 让 clearance 重新下发，是实测最稳的节奏。
+  cf_every: 12
+  cf_url: /latest
+  min_interval: 1.6
+  retry: 2
+  retry_wait: 2.5
+
+list_sources:
+  # 全局最新流：一页 30 条覆盖所有分类，比逐分类翻页省得多。
+  # 它是按「最后活动」排序，被顶起来的老帖也会出现，时间过滤后仍要继续翻。
+  - kind: latest
+    cat: latest
+    pages: 24
+  # 福利区：免费额度、赠送、白嫖
+  - kind: category
+    slug: welfare
+    id: 36
+    pages: 8
+  # 资源区：公益站、镜像、自建服务
+  - kind: category
+    slug: resource
+    id: 14
+    pages: 6
+  # 积分/credit 区：兑换码、额度交易
+  - kind: category
+    slug: credit
+    id: 106
+    pages: 6
+  # 搜索兜底：分类归档不干净的帖子靠关键词捞
+  # pages 一律 1：实测 /search.json 的 page 参数不生效，p0 与 p1 返回完全相同，
+  # 多抓只会白烧 CF 配额。
+  - kind: search
+    cat: search
+    pages: 1
+    queries:
+      - "api key"
+      - "免费额度"
+      - "兑换码"
+      - "送 key"
+      - "公益"
+      - "白嫖"
+      - "github 开源"
+      - "自荐"
+
+# 正文很贵（每条一次 bsk 往返，每 12 条一次 CF 刷新），列表元数据是白送的。
+# 所以先在便宜的层筛：命中关键词、或者热到一定程度才值得抓正文。
+# 一条都不设等于全抓。
+prefilter:
+  keywords:
+    - key
+    - 额度
+    - 兑换
+    - cdk
+    - 公益
+    - 免费
+    - 白嫖
+    - 赠送
+    - 福利
+    - 开源
+    - 自荐
+    - 自建
+    - api
+    - 中转
+    - 反代
+    - 镜像
+    - token
+    - 部署
+    - 教程
+  min_replies: 15
+  min_views: 800
+
+detail:
+  url_tpl: /t/{id}.json
+  # 首帖 + 前 4 楼：key 常补在回复里，但抓太深会很慢
+  posts: 5
+  max_chars: 14000
+
+extract:
+  base64_scan: true          # 帖子里常把 key 做一层 base64
+  ignore:
+    - github.com
+    - raw.githubusercontent.com
+    - linux.do
+    - www.linux.do
+    - cdn.jsdelivr.net
+    - fonts.gstatic.com
+    - www.google.com
+    - img.shields.io
+    # 图床/头像 CDN：出现在几乎每篇带图的帖子里，对「哪个站是公益站」毫无信息量
+    - cdn.ldstatic.com
+    - ldstatic.com
+    - connect.linux.do
+  rules:
+    - kind: key
+      name: openai_proj
+      pattern: 'sk-proj-[A-Za-z0-9_\-]{20,}'
+    - kind: key
+      name: sk_generic
+      pattern: 'sk-[A-Za-z0-9_\-]{20,}'
+    - kind: key
+      name: bearer_token
+      pattern: '(?i)bearer\s+([A-Za-z0-9_\-\.]{30,})'
+      template: '{1}'
+    - kind: cdk
+      name: linuxdo_cdk
+      pattern: 'https?://cdk\.linux\.do/receive/[0-9a-fA-F\-]{16,}'
+    - kind: repo
+      name: github
+      pattern: 'https?://github\.com/([A-Za-z0-9_.\-]+)/([A-Za-z0-9_.\-]+)'
+      template: '{1}/{2}'
+      ignore:
+        - "orgs"
+        - "topics"
+        - "search"
+        - "login"
+        - "sponsors"
+    - kind: domain
+      name: api_host
+      # 不要收 sh/run/so：会把 bundle-app.sh 这类文件名当域名
+      pattern: '(?<![\w.\-])([a-z0-9][a-z0-9\-]{0,62}\.(?:com|top|io|cc|vip|net|org|app|dev|xyz|cn|me|ai|cloud|site|online|fun|link|pro))(?![\w.\-])'
+    # 公益站：「公益」后面跟着的域名，多半就是公益站的地址。
+    # 只取域名不取整条 URL，避免同一条被记两遍。
+    - kind: charity
+      name: charity_host
+      pattern: '公益[^。\n]{0,50}?((?:[a-z0-9][a-z0-9\-]{0,40}\.)+(?:com|top|io|cc|vip|net|org|app|dev|xyz|cn|me|ai|cloud|site|online|fun|link|pro))'
+      template: '{1}'
+
+report:
+  title: linux.do 30 天情报（开源项目 / Key / 兑换码 / 公益站）
+  # 共享 key 几小时就废，窗口比其它内容短得多
+  key_days: 2
+  kinds:
+    key:
+      title: Key / 令牌
+    cdk:
+      title: 兑换码（CDK）
+    repo:
+      title: GitHub 项目
+    charity:
+      title: 公益站
+    domain:
+      title: 站点域名

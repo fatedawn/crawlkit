@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crawlkit"
+version = "1.0.0"
+description = "Config-driven multi-site crawler with dual-channel (logged-in / anonymous) search"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "YG" }]
+keywords = ["crawler", "discourse", "scraper", "browser", "osint", "intelligence"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Internet :: WWW/HTTP",
+]
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4", "pytest-cov>=4.1"]
+
+[project.scripts]
+crawlkit = "crawlkit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/OWNER/crawlkit"
+
+[tool.setuptools]
+packages = ["crawlkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
