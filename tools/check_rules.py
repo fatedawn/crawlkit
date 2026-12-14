@@ -18,8 +18,8 @@ rules = prof["extract"]["rules"]
 
 SAMPLE = ("看看这个 https://pan.quark.cn/s/abc123 和 https://github.com/foo/bar "
           "key: sk-abcdefghijklmnopqrstuvwxyz1234567890 "
-          "cdk https://cdk.linux.do/receive/4c4f1cdf-fe45-4773-82d2-55b89c514860 "
-          "域名 api.deepseek.com/v1 还有 xxx.top")
+          "cdk https://cdk.linux.do/receive/00000000-0000-0000-0000-000000000000 "
+          "域名 api.example.com/v1 还有 xxx.top")
 
 print("=== 规则在人工样本上的表现")
 for r in rules:

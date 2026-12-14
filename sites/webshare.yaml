@@ -1,0 +1,64 @@
+# 临时 profile：只捞 L 站里跟 webshare / 住宅代理 / 拼车 / 链式代理 相关的帖子
+# 走 search.json，一次一个关键词；CF 节奏沿用 linuxdo 的实测参数。
+name: webshare
+base_url: https://linux.do
+engine: bsk
+engine_opts:
+  scope: ldws
+  cf_every: 8
+  cf_url: /latest
+  min_interval: 1.8
+  retry: 2
+  retry_wait: 3
+
+list_sources:
+  - kind: search
+    cat: search
+    pages: 1
+    queries:
+      - "webshare"
+      - "住宅代理"
+      - "静态住宅"
+      - "链式代理"
+      - "拼车 代理"
+      - "家宽 代理"
+
+prefilter:
+  keywords:
+    - webshare
+    - 代理
+    - 住宅
+    - 家宽
+    - 拼车
+    - 链式
+    - isp
+    - 静态
+  min_replies: 0
+  min_views: 0
+
+detail:
+  url_tpl: /t/{id}.json
+  posts: 6
+  max_chars: 16000
+
+extract:
+  base64_scan: true
+  ignore:
+    - linux.do
+    - www.linux.do
+    - cdn.ldstatic.com
+    - ldstatic.com
+    - github.com
+    - fonts.gstatic.com
+    - www.google.com
+  rules:
+    - kind: domain
+      name: api_host
+      pattern: '(?<![\w.\-])([a-z0-9][a-z0-9\-]{0,62}\.(?:com|top|io|cc|vip|net|org|app|dev|xyz|cn|me|ai|cloud|site|online|fun|link|pro))(?![\w.\-])'
+
+report:
+  title: L 站 webshare / 住宅代理 讨论
+  key_days: 2
+  kinds:
+    domain:
+      title: 出现的域名
