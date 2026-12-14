@@ -22,6 +22,7 @@
 ## 二、五分钟跑起来
 
 ```bash
+git clone https://github.com/fatedawn/crawlkit.git
 cd crawlkit
 python -m venv .venv && . .venv/Scripts/activate      # Windows
 pip install -e ".[dev]"

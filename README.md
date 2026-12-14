@@ -1,5 +1,9 @@
 # crawlkit
 
+[![CI](https://github.com/fatedawn/crawlkit/actions/workflows/ci.yml/badge.svg)](https://github.com/fatedawn/crawlkit/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue)](https://github.com/fatedawn/crawlkit/blob/main/pyproject.toml)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/fatedawn/crawlkit/blob/main/LICENSE)
+
 配置驱动的多站情报采集器。**一套代码，两条通道**：能匿名就绝不启浏览器，被反爬/登录墙拦下才借已登录的真实浏览器。
 
 ```bash
@@ -46,7 +50,7 @@ python -m crawlkit run -s linuxdo --mode auto    # 默认
 ## 快速开始
 
 ```bash
-git clone <repo> && cd crawlkit
+git clone https://github.com/fatedawn/crawlkit.git && cd crawlkit
 python -m venv .venv && . .venv/Scripts/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
