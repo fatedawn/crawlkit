@@ -2,6 +2,23 @@
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.4.1] — 2026-12-15
+
+MCP 化与换机部署资产：crawlkit 现在可被任何 Agent 直接调用，也能整体搬到另一台电脑。
+
+### Added
+
+- **`mcp_server.py`**：MCP stdio 服务，包出 11 个 `crawlkit_*` 工具（brief/digest/trend/daemon/search/run/stats/sites/doctor/sources/export）。mcp 2.x（MCPServer）。路径自适应：`CRAWLKIT_ROOT` 或源码根，不写死本机路径。
+- **`scripts/register-mcp.ps1` / `scripts/register-mcp.sh`**：一键把 crawlkit MCP 注册进 `~/.deva/mcp.json`（找 python、跳过已有、保留其它服务）。
+- **`docs/DEPLOY.md`**：换机部署全流程（clone → venv → `pip install -e ".[mcp]"` → 注册 MCP → 装 Skill → 数据外置）。
+- **`docs/SKILL.md`**：可移植版的用法说明（随时机 Agent 用；本机全局技能目录另有一份）。
+- **`docs/LINUXDO-INTEL.md`**：linux.do 一手情报沉淀（公益站生态/识别方法/官方额度/开源项目），域名与识别法可长期维护，时效 key 不硬编码。
+
+### Changed
+
+- `pyproject.toml`：version → 1.4.0；`packages.find` 收全新模块（daemon/registry_parser/jsonapi/generic/digest/sources）；`[mcp]` / `[auth]` 可选依赖；Homepage 指向真实仓库。
+- 本机 MCP 注册指向 `.venv-ruyijs`（保留 create_mcp 写入的原始正确配置）。
+
 ## [1.4.0] — 2026-12-15
 
 合并 nuwa-pod 的常驻采集能力：一个包，两种形态。

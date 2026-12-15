@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crawlkit"
-version = "1.0.0"
-description = "Config-driven multi-site crawler with dual-channel (logged-in / anonymous) search"
+version = "1.4.0"
+description = "Config-driven multi-site crawler with dual-channel (logged-in / anonymous) search, daily digest and ranking timeline"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "YG" }]
-keywords = ["crawler", "discourse", "scraper", "browser", "osint", "intelligence"]
+authors = [{ name = "fatedawn" }]
+keywords = ["crawler", "discourse", "scraper", "browser", "osint", "intelligence", "hotlist", "digest"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -20,16 +20,20 @@ classifiers = [
 dependencies = ["PyYAML>=6.0"]
 
 [project.optional-dependencies]
+# MCP 包装（Agent 可直接调用 crawlkit_* 工具）
+mcp = ["mcp>=2.3"]
+# 登录态浏览器通道（bsk CLI + BrowserSkill 扩展）
+auth = ["bsk"]
 dev = ["pytest>=7.4", "pytest-cov>=4.1"]
 
 [project.scripts]
 crawlkit = "crawlkit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/OWNER/crawlkit"
+Homepage = "https://github.com/fatedawn/crawlkit"
 
-[tool.setuptools]
-packages = ["crawlkit"]
+[tool.setuptools.packages.find]
+include = ["crawlkit*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

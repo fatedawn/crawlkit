@@ -335,6 +335,20 @@ export CRAWLKIT_DATA=/path/to/my-data
 
 ---
 
+## Agent 直接调用（MCP）与换机部署
+
+crawlkit 可包成 MCP 服务，任何 Agent 直接调 `crawlkit_*` 工具（brief/digest/trend/daemon/search/run/stats/sites/doctor/sources/export）。
+
+```bash
+pip install -e ".[mcp]"               # 装采集器 + MCP
+powershell -ExecutionPolicy Bypass -File scripts/register-mcp.ps1   # 注册到 ~/.deva/mcp.json
+```
+
+换一台电脑拉下来直接用：见 `docs/DEPLOY.md`（clone → venv → 注册 MCP → 装 Skill）。
+Skill 用法说明在项目里是 `docs/SKILL.md`。linux.do 的一手情报见 `docs/LINUXDO-INTEL.md`。
+
+---
+
 ## 已知限制
 
 - **Discourse 的 `/search.json` 不翻页**。`page` 参数无效，同一个查询的第 0 页和第 1 页完全相同。要更多结果就换关键词。
