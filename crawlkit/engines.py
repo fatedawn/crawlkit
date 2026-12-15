@@ -44,7 +44,7 @@ class BskEngine:
     def __init__(self, base_url: str, session: str | None = None, scope: str = "crawlkit",
                  binary: str = "bsk", cf_every: int = 12, cf_url: str = "/latest",
                  min_interval: float = 1.6, retry: int = 2, retry_wait: float = 2.5,
-                 state_file: Path | None = None):
+                 state_file: Path | None = None, own_scope: bool = True):
         self.base_url = base_url.rstrip("/")
         self.session = session or None
         self.scope = scope
@@ -54,7 +54,14 @@ class BskEngine:
         self.min_interval = float(min_interval)
         self.retry = int(retry)
         self.retry_wait = float(retry_wait)
-        self.state_file = state_file or (Path(__file__).resolve().parent.parent / "data" / ".bsk_session")
+        # 会话状态按 scope 分开存：多个站点/多个源并发时不能共用一个文件，
+        # 否则后写的覆盖先写的，下次启动接管到别人的会话。
+        self.state_file = state_file or (
+            Path(__file__).resolve().parent.parent / "data" / f".bsk_session_{scope}")
+        # own_scope=True 时只复用/接管自己 scope 的会话，不去抢别的进程正在用的 tab。
+        # 这条是踩出来的：crawlkit 曾无条件接管「唯一一个会话」，
+        # 而那个会话正卡在 VOXI 结账页（用户在用），结果每抓一次就失败一次。
+        self.own_scope = bool(own_scope)
         self._req_count = 0
         self._last_call = 0.0
 
@@ -97,6 +104,17 @@ class BskEngine:
         except OSError:
             pass
 
+    @staticmethod
+    def _scope_of(sess: dict) -> str:
+        """从 bsk session list 的条目里取 scope。
+
+        bsk 把 scope 放在 controller.project（界面显示用）里；
+        取不到时返回空串，当作「不是我的」——宁可新开一个窗口，
+        也不去抢别人的 tab。
+        """
+        c = sess.get("controller") or {}
+        return str(c.get("project") or sess.get("scope") or "")
+
     def _recall(self) -> str | None:
         try:
             sid = self.state_file.read_text(encoding="utf-8").strip()
@@ -105,7 +123,18 @@ class BskEngine:
             return None
 
     def ensure(self) -> str:
-        """保证有一个可用会话，返回 session id。优先复用，其次现开。"""
+        """保证有一个可用会话，返回 session id。优先复用，其次现开。
+
+        复用规则（顺序即优先级）：
+        1. 显式传入的 session
+        2. 上次记下的、且仍活着的 session
+        3. 自己 scope 下唯一的活会话（上一进程留下的，接管它）
+        4. 都没有 → 新开一个
+
+        关键：绝不接管「别的 scope」的会话。别的进程可能正用着那个 tab
+        （比如用户在结账页），接管过来会把别人的页面导航走、也会因为
+        页面 frame 忙而 sync 失败。
+        """
         live = self._live_sessions()
         ids = {s.get("session_id") for s in live}
         for cand in (self.session, self._recall()):
@@ -113,13 +142,15 @@ class BskEngine:
                 self.session = cand
                 self._remember(cand)
                 return cand
-        # 已有唯一一个会话（多半是用户或上一个进程开的）就直接接管，别抢着新开窗口
-        if len(live) == 1:
-            self.session = live[0]["session_id"]
+
+        mine = [s for s in live if self._scope_of(s) == self.scope] if self.own_scope else live
+        if len(mine) == 1:
+            self.session = mine[0]["session_id"]
             self._remember(self.session)
-            _log(f"[bsk] 接管已有会话 {self.session}")
+            _log(f"[bsk] 接管本 scope({self.scope}) 的会话 {self.session}")
             return self.session
-        _log(f"[bsk] 启动会话 {self.base_url}{self.cf_url}")
+
+        _log(f"[bsk] 启动会话 {self.base_url}{self.cf_url}（scope={self.scope}）")
         try:
             self._json(["open", self.base_url + self.cf_url, "--scope", self.scope,
                         "--no-focus", "--json", "--timeout-ms", "25000"], timeout=150)
@@ -136,7 +167,7 @@ class BskEngine:
     # ---------- 执行 ----------
     def sync(self, tries: int = 4) -> tuple[str, str]:
         last = ""
-        for _ in range(tries):
+        for i in range(tries):
             try:
                 d = self._json(["cooperate", "sync", "--session", self.ensure(), "--json"])
                 if isinstance(d, dict):
@@ -144,14 +175,53 @@ class BskEngine:
                     obs = d.get("observation_id") or (d.get("observation") or {}).get("observation_id")
                     if ctx and obs:
                         return ctx, obs
+                    # bsk 0.7：busy frame 会要求先 cooperate wait 再 sync，
+                    # 直接重试 sync 永远等不到恢复。检测到该提示就先 wait。
+                    hint = str(d.get("hint") or "")
+                    if "cooperate wait" in hint or "busy frame" in hint or \
+                       d.get("reason") == "cooperation_sync_required":
+                        last = f"busy frame ({d.get('message', '')[:80]})"
+                        self._cooperate_wait()
+                        continue
                     last = f"sync 缺字段: {list(d.keys())}"
             except EngineError as e:
                 last = str(e)
             time.sleep(1.0)
         raise EngineError(f"cooperate sync 失败: {last}")
 
+    def _cooperate_wait(self, wait_s: float = 8.0) -> None:
+        """busy frame 时先等它恢复。cooperate wait 是只读的，不会误动作。"""
+        try:
+            self._json(["cooperate", "wait", "--session", self.ensure(), "--json"],
+                       timeout=int(wait_s) + 10)
+        except EngineError:
+            pass
+        time.sleep(2.0)
+
+
+    def _drop_session(self) -> None:
+        """关掉当前会话并清除记忆，让下次 ensure 新开一个。
+
+        场景：evaluate 反复遇到 busy frame（页面 frame 卡死不响应），
+        cooperate wait 也等不到恢复。知乎这种页挂久了 tab 状态会烂，
+        与其一直耗在坏 tab 上，不如关掉重开 —— cookie 在 profile 里，
+        登录态不丢（微博、知乎都验证过）。
+        """
+        sid = self.session
+        if sid:
+            try:
+                self._json(["close", "--session", sid], timeout=30)
+            except Exception:
+                pass
+        self.session = None
+        try:
+            self.state_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def evaluate(self, js: str, tries: int = 6, timeout: int = 60):
         last = ""
+        busy_streak = 0
         for attempt in range(tries):
             try:
                 ctx, obs = self.sync()
@@ -163,6 +233,17 @@ class BskEngine:
                 last = str((d or {}).get("message") or (d or {}).get("code") or d)
             except EngineError as e:
                 last = str(e)
+            # 连续多次 busy/不响应：tab 已烂，重开会话换一个干净的，
+            # 而不是在坏 tab 上反复等。
+            if "busy" in last.lower() or "not responding" in last.lower() or \
+               "frame changed" in last.lower():
+                busy_streak += 1
+                if busy_streak >= 3 and self.own_scope:
+                    _log(f"[bsk] 会话 {self.session} 连续 busy，关掉重开")
+                    self._drop_session()
+                    self.ensure()
+                    busy_streak = 0
+                    continue
             # sync 与 evaluate 之间页面还在动就会 "frame changed" / "observation changed"，
             # 退避得给够，1.0s 太短（实测 6.7% 失败率都来自这里）
             time.sleep(1.5 + attempt * 0.8)
@@ -502,6 +583,9 @@ def build_engine(prof: dict, mode: str | None = None):
     mode 取值（命令行 --mode 优先）：auth=登录态浏览器 / anon=纯 HTTP / auto=先探后选。
     engine_opts 里的键必须与目标引擎的参数名一致（拼错会直接报出来，
     比静默 TypeError 好排查）。cf: {...} 嵌套写法也支持。
+
+    scope 缺省时按站点名派生（如 ck-weibo-hot）：每个站一个独立会话，
+    互不导航、互不覆盖状态文件。
     """
     raw = (mode or prof.get("engine") or "auto").lower()
     kind = MODE_ALIAS.get(raw)
@@ -516,6 +600,8 @@ def build_engine(prof: dict, mode: str | None = None):
     if bad:
         raise SystemExit(f"{prof.get('name')}: engine_opts 里有 {kind} 不认识的键 {sorted(bad)}，"
                          f"可用: {sorted(allowed)}")
+    if kind == "bsk" and not opts.get("scope"):
+        opts["scope"] = "ck-" + str(prof.get("name") or "site")[:20]
     engine = BskEngine(prof["base_url"], **opts) if kind == "bsk" else HttpEngine(prof["base_url"], **opts)
     engine.kind = "auth" if kind == "bsk" else "anon"
     return engine

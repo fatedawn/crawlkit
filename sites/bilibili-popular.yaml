@@ -1,0 +1,48 @@
+# 通用 DOM 通道：无限滚动站点（Discourse / YouTube / B站 / 电商列表）
+#
+# 为什么这个通道值得存在：这些站的列表页结构稳定、字段齐全，
+# 但要么没有公开 JSON、要么 JSON 要鉴权。用 selector 直接从渲染后的 DOM 取，
+# 一次拿到「标题 + 作者 + 数字 + 链接」，不需要二次请求详情页。
+#
+# 实测：无限滚动靠「滚到底 + 等新内容 + 行数不再增长」判定结束，
+# L 站福利区第 6 次滚动后停止增长，共 180 条唯一帖子。
+
+name: bilibili-popular
+base_url: https://www.bilibili.com
+engine: bsk
+engine_opts:
+  min_interval: 1.5
+
+list_sources:
+  # 实测 .video-card 稳定命中 20–40 行；字段完整度 67%（播放量在部分卡片里是 canvas 数字）
+  # 注意 B站热门是「分页式」不是无限滚动：滚到底不加载，必须点下一页。
+  - kind: dom
+    cat: popular
+    url: /v/popular/all
+    row: ".video-card"
+    wait: 3
+    timeout: 25
+    load: next
+    next: ".vui_pagenation--btn-side:last-of-type, button[class*=next]"
+    next_wait: 3.5
+    pages: 3
+    fields:
+      title: ".video-name"
+      up: ".up-name"
+      play: ".video-play"
+      duration: ".duration"
+      link:
+        sel: "a"
+        attr: href
+        absolute: true
+
+extract:
+  ignore:
+    - bilibili.com
+    - www.bilibili.com
+    - b23.tv
+    - hdslb.com
+
+report:
+  title: B站热门
+  key_days: 1

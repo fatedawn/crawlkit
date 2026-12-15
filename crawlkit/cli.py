@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 
 from .collector import collect
 from .config import DATA_DIR, ROOT, db_path, list_profiles, load_profile
@@ -243,6 +244,172 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_brief(args) -> int:
+    """一条命令跑完：抓所有源 → 生成简报。
+
+    为什么单独做一个命令：日常不需要记住每个源的名字，
+    也不想手动 fetch 九次再 digest 一次。
+    """
+    from .digest import build
+    from .sources import load_registry, to_site_profile
+    from .config import list_profiles
+
+    reg = None
+    try:
+        reg = load_registry()
+    except SystemExit:
+        pass          # 没有清单也能跑，用现有 sites/*.yaml
+
+    targets = []
+    if reg:
+        for s in reg["sources"]:
+            if s.get("enabled", True):
+                targets.append(s["code"].replace("_", "-"))
+    else:
+        targets = list_profiles()
+
+    if args.only:
+        want = {x.strip().replace("_", "-") for x in args.only.split(",")}
+        targets = [t for t in targets if t in want]
+
+    print(f"[brief] 共 {len(targets)} 个源", flush=True)
+    ok = fail = 0
+    for name in targets:
+        try:
+            prof = load_profile(name)
+        except SystemExit as e:
+            print(f"[brief] {name} 跳过: {e}", file=sys.stderr)
+            continue
+        try:
+            engine = build_engine(prof, mode=getattr(args, "mode", None))
+            engine.ensure()
+            store = Store(db_path(prof))
+            res = collect(engine, store, prof, max_topics=args.max_topics,
+                          skip_existing=not args.force)
+            store.close()
+            print(f"[brief] {name}: {res['ok']} 条", flush=True)
+            ok += 1
+        except Exception as e:
+            print(f"[brief] {name} 失败: {type(e).__name__}: {str(e)[:120]}",
+                  file=sys.stderr)
+            fail += 1
+
+    text = build(DATA_DIR, top_per_source=args.per_source, headline=args.headline)
+    out = Path(args.out or (DATA_DIR.parent / "reports" / "每日简报.md"))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"[brief] 成功 {ok} 个源，失败 {fail} 个 → {out}")
+    return 0 if fail == 0 else 1
+
+
+def cmd_digest(args) -> int:
+    """每日简报：把库里所有源汇成一页。"""
+    from .digest import build
+    text = build(DATA_DIR, top_per_source=args.per_source, headline=args.headline)
+    if args.out:
+        p = Path(args.out)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        print(f"已写 {p}  ({len(text)} 字符)")
+    else:
+        print(text)
+    return 0
+
+
+def cmd_sources(args) -> int:
+    """共享源清单：list / sync / export。"""
+    from .sources import (REGISTRY_PATH, load_registry, to_registry_json,
+                          to_sql, write_registry_json, write_site_profiles)
+    reg = load_registry(getattr(args, "registry", None))
+    act = args.action
+    if act == "list":
+        print(f"清单: {REGISTRY_PATH}")
+        for s in reg["sources"]:
+            flag = "" if s.get("enabled", True) else "  [disabled]"
+            print(f"{s['code']:14s} {s.get('kind') or 'hotlist':8s} "
+                  f"{int(s.get('interval_s') or 300):4d}s  {s['url'][:70]}{flag}")
+        return 0
+    if act == "sync":
+        written = write_site_profiles(reg, ROOT / "sites", only=args.only,
+                                      dry_run=args.dry_run)
+        for w in written:
+            print(("将写 " if args.dry_run else "已写 ") + w)
+        return 0
+    if act == "export":
+        if args.fmt == "sql":
+            text = to_sql(reg)
+        else:
+            text = json.dumps(to_registry_json(reg), ensure_ascii=False, indent=1)
+        if args.out:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(text, encoding="utf-8")
+            print(f"已写 {args.out}")
+        else:
+            print(text)
+        return 0
+    return 1
+
+
+def cmd_daemon(args) -> int:
+    """常驻时序采集：转发给 daemon 模块，复用它的参数语义。"""
+    from . import daemon
+    argv = []
+    if args.once:
+        argv.append("--once")
+    if args.only:
+        argv.append("--only")
+        argv.append(args.only)
+    if args.list:
+        argv.append("--list")
+    if args.db:
+        argv.append("--db")
+        argv.append(args.db)
+    return daemon.main(argv)
+
+
+def cmd_trend(args) -> int:
+    """看某源最近几轮的排名变动（daemon 的时序数据）。"""
+    import sqlite3
+    from .daemon import DB
+    db = args.db or os.environ.get("CRAWLKIT_RANKING_DB", str(DB))
+    if not os.path.exists(db):
+        print(f"时序库不存在：{db}（先跑 python -m crawlkit daemon --once）")
+        return 2
+    conn = sqlite3.connect(db)
+    # 取最近 n 轮快照里出现的每个 item 的轨迹
+    snaps = [r[0] for r in conn.execute(
+        "SELECT id FROM snapshot WHERE source_code=? ORDER BY at DESC LIMIT ?",
+        (args.site, args.limit))]
+    if not snaps:
+        print(f"没有 {args.site} 的时序快照")
+        conn.close()
+        return 2
+    conn.row_factory = sqlite3.Row
+    print(f"== {args.site} 近期排名轨迹（共 {len(snaps)} 轮）==")
+    rows = conn.execute(
+        """SELECT i.item_key, i.title, i.hot_value,
+                  ir.rank, ir.hot_value AS hot, s.at, s.id AS sid
+           FROM item_rank ir
+           JOIN item i ON i.id = ir.item_id
+           JOIN snapshot s ON s.id = ir.snapshot_id
+           WHERE s.source_code=? AND s.id IN (%s)
+           ORDER BY i.best_rank LIMIT 30""" % ",".join("?" * len(snaps)),
+        [args.site] + snaps).fetchall()
+    # 按 title 聚合出每一轮的名次
+    from collections import OrderedDict
+    agg = OrderedDict()
+    for r in rows:
+        agg.setdefault(r["title"], {}).setdefault(r["sid"], []).append(r["rank"])
+    if not agg:
+        print("（无轨迹数据）")
+    for title, by_snap in agg.items():
+        by_snap = {sid: ranks[0] for sid, ranks in by_snap.items()}
+        seq = " → ".join(str(by_snap.get(sid, "-")) for sid in snaps)
+        print(f"  {str(title)[:24]:<26} {seq}")
+    conn.close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="crawlkit", description="配置驱动的多站爬虫 + 报告")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -311,6 +478,46 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(sp)
     sp.add_argument("--out", "-o", required=True, help="输出 JSON 路径")
     sp.set_defaults(func=cmd_export)
+
+    sp = sub.add_parser("brief", help="一条命令：抓所有源 + 生成每日简报")
+    sp.add_argument("--only", default=None, help="只跑这些源（逗号分隔，可写 code 或 profile 名）")
+    sp.add_argument("--per-source", type=int, default=8, help="简报里每个源列多少条")
+    sp.add_argument("--headline", type=int, default=10, help="顶部头条多少条")
+    sp.add_argument("--max-topics", type=int, default=None, help="每个源最多抓多少条")
+    sp.add_argument("--force", action="store_true", help="已存在的也重抓")
+    sp.add_argument("--mode", choices=["auto", "auth", "anon"], default=None)
+    sp.add_argument("--out", "-o", default=None, help="简报输出路径")
+    sp.set_defaults(func=cmd_brief)
+
+    sp = sub.add_parser("digest", help="每日简报：所有源汇成一页（不用指定站点）")
+    sp.add_argument("--per-source", type=int, default=8, help="每个源列多少条")
+    sp.add_argument("--headline", type=int, default=10, help="顶部头条多少条")
+    sp.add_argument("--out", "-o", default=None, help="写文件（默认打印到 stdout）")
+    sp.set_defaults(func=cmd_digest)
+
+    sp = sub.add_parser("sources", help="共享源清单（sources/registry.yaml）：list / sync / export")
+    sp.add_argument("action", choices=["list", "sync", "export"],
+                    help="list=看清单，sync=生成 sites/*.yaml，export=导出给 nuwa")
+    sp.add_argument("--registry", default=None, help="清单路径（默认 sources/registry.yaml）")
+    sp.add_argument("--only", nargs="*", default=None, help="只处理这些 code（sync 用）")
+    sp.add_argument("--dry-run", action="store_true", help="只打印将写哪些文件")
+    sp.add_argument("--fmt", choices=["json", "sql"], default="json",
+                    help="export 的格式：json=给 nuwa collector，sql=source 表 upsert")
+    sp.add_argument("--out", "-o", default=None, help="写文件（默认打印到 stdout）")
+    sp.set_defaults(func=cmd_sources)
+
+    sp = sub.add_parser("daemon", help="常驻时序采集：按清单 interval 定时抓，排名轨迹落 SQLite")
+    sp.add_argument("--once", action="store_true", help="只跑一轮就退出")
+    sp.add_argument("--only", default=None, help="逗号分隔的 source code")
+    sp.add_argument("--list", action="store_true", help="列出清单里的源")
+    sp.add_argument("--db", default=None, help="SQLite 路径（默认 data/ranking.sqlite）")
+    sp.set_defaults(func=cmd_daemon)
+
+    sp = sub.add_parser("trend", help="看某源最近几轮的排名变动（daemon 的时序数据）")
+    sp.add_argument("--site", "-s", required=True, help="source code（registry 里的 code）")
+    sp.add_argument("--limit", "-n", type=int, default=5, help="看最近几轮")
+    sp.add_argument("--db", default=None, help="SQLite 路径（默认 data/ranking.sqlite）")
+    sp.set_defaults(func=cmd_trend)
 
     return p
 

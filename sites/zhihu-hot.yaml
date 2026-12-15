@@ -1,0 +1,25 @@
+# 由 sources/registry.yaml 生成（源 code: https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=50）
+# 改这里没用 —— 改 registry.yaml 后跑 `python -m crawlkit sources sync`
+name: zhihu-hot
+base_url: https://www.zhihu.com
+engine: auto
+engine_opts:
+  min_interval: 1.0
+list_sources:
+- kind: json
+  cat: hotlist
+  url: https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=50
+  items: data
+  fields:
+    title: target.title
+    excerpt: target.excerpt
+    hot: detail_text
+    qid:
+      path: target.id
+    link:
+      path: target.id
+      template: https://www.zhihu.com/question/{value}
+report:
+  title: 知乎热榜
+  key_days: 1
+probe_path: /api/v3/feed/topstory/hot-lists/total?limit=50

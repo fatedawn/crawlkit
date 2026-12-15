@@ -115,6 +115,9 @@ def _repo_card(r: dict, topics: dict, meta: dict) -> dict:
     m = meta.get(r["norm"])
     tids = sorted(r["topics"].keys())
     titles = [r["topics"][t] or "" for t in tids]
+    # 带上 topics 映射：卡片要按 topic id 拿真实 URL，
+    # DOM 站的 id 是抽出来的，不能反拼 /t/{id}
+    _topics = topics
     bodies = [(topics.get(t) or {}).get("body") or "" for t in tids]
     # 标题里点了名 = 这帖大概率就在说它；只出现在正文里的多半是顺手引用
     title_hit = bool(short) and any(short.lower() in (t or "").lower() for t in titles)
@@ -130,6 +133,7 @@ def _repo_card(r: dict, topics: dict, meta: dict) -> dict:
         "stars": (m["stars"] if m is not None and m["stars"] is not None else -1),
         "self": _is_self_promo(titles, bodies),
         "title_hit": title_hit, "promo": promo,
+        "_topics": _topics,
     }
 
 
@@ -164,7 +168,7 @@ def _repo_card_md(c: dict, base: str) -> list[str]:
     if c["promo"]:
         lines.append(f"- 帖子上下文：{_cell(c['promo'], 200)}")
     links = " / ".join(
-        f"[{(c['titles'][i] or '帖')[:26]}]({base}/t/{t})"
+        f"[{(c['titles'][i] or '帖')[:26]}]({_topic_url(c.get('_topics') or {}, t, base)})"
         for i, t in enumerate(sorted(c["tids"]))
     )
     if links:
@@ -228,6 +232,28 @@ def _group_entities(store, site: str, cut_by_kind: dict[str, str | None],
     return out
 
 
+def _topic_url(topics: dict, tid, base: str) -> str:
+    """按 topic id 拿真实 URL：DOM 站存在 slug 列，Discourse 站反拼 /t/{id}。"""
+    r = topics.get(tid) or {}
+    slug = (r.get("slug") or "")
+    return slug if slug.startswith("http") else f"{base}/t/{tid}"
+
+
+def _topic_link(prof: dict, r, base: str, label_len: int = 56) -> str:
+    """帖子链接。Discourse 站用 /t/{id}，DOM 站用抓到的真实 URL。
+
+    DOM 通道的 id 是从 URL 里抽出来的，反拼回 /t/{id} 会得到打不开的假链接；
+    所以 DOM 站把原始 URL 存在 slug 列里，这里优先用它。
+    """
+    slug = (r["slug"] or "") if "slug" in r.keys() else ""
+    if slug.startswith("http"):
+        url = slug
+    else:
+        url = f"{base}/t/{r['id']}"
+    return f"[{_cell(r['title'], label_len)}]({url})"
+
+
+
 def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> str:
     site = prof["name"]
     rc = prof.get("report") or {}
@@ -288,7 +314,7 @@ def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> s
     lines.append("## 速览")
     lines.append("")
     if ranked[:10]:
-        lines.append("**最热的开源项目**（按 star，完整 102 个见第一章）")
+        lines.append("**最热的开源项目**（按 star，完整列表见第一章）")
         lines.append("")
         lines.append("| 项目 | ★ | 一句话 |")
         lines.append("|---|---:|---|")
@@ -298,10 +324,17 @@ def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> s
             lines.append(f"| [{r['value']}](https://github.com/{slug}) | {m['stars']} "
                          f"| {_cell(m['description'] or '', 44)} |")
         lines.append("")
-    lines.append(f"- **Key**：{key_n} 个（只留近 {key_days} 天，第二章）"
-                 if key_days else f"- **Key**：{key_n} 个（第二章）")
-    lines.append(f"- **兑换码**：{cdk_n} 条 cdk.linux.do 领取链接（第三章）")
-    lines.append(f"- **公益站**：{charity_n} 篇标题带「公益」的帖子，域名正文里大多抠不到（第四章）")
+    # 速览只列真正有内容的项。热榜/榜单类站点没有 key、兑换码、公益站这些概念，
+    # 一律输出「0 个」等于噪音，所以数量为零就整行不出现。
+    if key_n:
+        lines.append(f"- **Key**：{key_n} 个（只留近 {key_days} 天，第二章）"
+                     if key_days else f"- **Key**：{key_n} 个（第二章）")
+    if cdk_n:
+        lines.append(f"- **兑换码**：{cdk_n} 条领取链接（第三章）")
+    if charity_n:
+        lines.append(f"- **公益站**：{charity_n} 篇标题带「公益」的帖子（第四章）")
+    if not (ranked[:10] or key_n or cdk_n or charity_n):
+        lines.append(f"- 共 **{len(topic_rows)}** 条记录，无实体命中；明细见下方各章。")
     lines.append("")
 
     # ---- 一、GitHub 项目 ----
@@ -373,7 +406,7 @@ def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> s
             lines.append("| 回复 | 浏览 | 时间 | 标题 |")
             lines.append("|---:|---:|---|---|")
             for r in charity_posts:
-                link = f"[{_cell(r['title'], 56)}]({base}/t/{r['id']})"
+                link = _topic_link(prof, r, base, 56)
                 lines.append(f"| {r['replies'] or 0} | {r['views'] or 0} "
                              f"| {(r['created_at'] or '')[:10]} | {link} |")
             lines.append("")
@@ -387,7 +420,7 @@ def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> s
         lines.append("| 回复 | 浏览 | 时间 | 标题 |")
         lines.append("|---:|---:|---|---|")
         for r in hot:
-            link = f"[{_cell(r['title'], 56)}]({base}/t/{r['id']})"
+            link = _topic_link(prof, r, base, 56)
             lines.append(f"| {r['replies'] or 0} | {r['views'] or 0} "
                          f"| {(r['created_at'] or '')[:10]} | {link} |")
         lines.append("")
@@ -429,7 +462,7 @@ def render(store, prof: dict, days: int | None = None, top_posts: int = 40) -> s
         lines.append("| 回复 | 浏览 | 时间 | 标题 |")
         lines.append("|---:|---:|---|---|")
         for r in pool:
-            link = f"[{_cell(r['title'], 62)}]({base}/t/{r['id']})"
+            link = _topic_link(prof, r, base, 62)
             lines.append(f"| {r['replies'] or 0} | {r['views'] or 0} "
                          f"| {(r['created_at'] or '')[:10]} | {link} |")
         lines.append("")

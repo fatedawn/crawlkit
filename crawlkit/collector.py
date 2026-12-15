@@ -254,6 +254,17 @@ def collect(engine, store, prof: dict, days: int | None = None,
             batch_hint: int = MAX_BATCH_HINT, log=print) -> dict:
     """列表 → 落库元数据 → 抓正文。返回统计。"""
     site = prof["name"]
+    kinds = {(s.get("kind") or "").lower() for s in prof.get("list_sources") or []}
+    # 通用 JSON 接口通道：一次请求出全量，没有详情阶段。
+    if "json" in kinds:
+        from .jsonapi import collect_json
+        return collect_json(engine, store, prof, max_rows=max_topics,
+                            skip_existing=skip_existing, log=log)
+    # 非 Discourse 站走通用 DOM 通道：列表行自带全部字段，没有 detail 阶段。
+    if "dom" in kinds:
+        from .generic import collect_generic
+        return collect_generic(engine, store, prof, max_rows=max_topics,
+                               skip_existing=skip_existing, log=log)
     merged: dict[int, dict] = {}
     for t in iter_topics(engine, prof, days=days, log=log):
         tid = t.get("id")

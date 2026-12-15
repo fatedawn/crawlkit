@@ -1,0 +1,109 @@
+# 采集源共享清单 —— nuwa-pod 与 crawlkit 的唯一真相
+#
+# 为什么要有这个文件：
+#   nuwa-pod 的 crawl.source 表（code/name/url/interval_s）和 crawlkit 的 sites/*.yaml
+#   描述的是同一件事，却分散在两处声明；更糟的是 nuwa 里每个源还各有一个手写 parser
+#   （p_douyin / p_weibo / p_toutiao …），代码写的全是「从 JSON 里取哪个字段」——
+#   和 crawlkit 的 fields 完全重复。
+#
+#   改这里一处，两边都跟着变：
+#     crawlkit sources sync        # 同步成 sites/*.yaml
+#     crawlkit sources export -f sql > nuwa.sql   # 生成 nuwa 建表/更新语句
+#     python collector.py --registry registry.json  # nuwa 用通用 parser 跑
+#
+# 字段声明语法与 crawlkit 的 kind: json 完全一致（见 README）：
+#   items   列表在响应里的路径，多个候选写数组
+#   fields  字段名 -> 路径 / {path, template} / {path, fallback}
+#
+# 两边共用同一份声明，所以这里只放「列表源」。
+# 需要抓正文、抽实体、出报告的复杂站点，仍留在 crawlkit 的 sites/*.yaml。
+
+version: 1
+
+sources:
+  - code: douyin_hot
+    name: 抖音热榜
+    url: https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/
+    kind: hotlist
+    interval_s: 300
+    enabled: true
+    referer: https://www.douyin.com/
+    cat: hot
+    items: word_list
+    fields:
+      word: word
+      hot: hot_value
+      tag: label
+      link:
+        path: word
+        template: "https://www.douyin.com/search/{value}"
+    # 主键取哪个字段（榜单换序时靠它认人）；缺省则用 title
+    key: word
+
+  - code: weibo_hot
+    name: 微博热搜
+    url: https://weibo.com/ajax/side/hotSearch
+    kind: hotlist
+    interval_s: 300
+    enabled: true
+    referer: https://weibo.com/
+    cat: hot
+    # 匿名 403，靠 engine: auto 升登录态
+    engine: auto
+    items: ["data.realtime", "data.band_list"]
+    fields:
+      word: word
+      hot: num
+      tag: label_name
+      category: category
+      link:
+        path: word
+        template: "https://s.weibo.com/weibo?q=%23{value}%23"
+    key: word
+
+  - code: bilibili_ranking
+    name: B站全站排行榜
+    url: https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all
+    kind: video
+    interval_s: 600
+    enabled: true
+    referer: https://www.bilibili.com/
+    cat: ranking
+    items: data.list
+    fields:
+      title: title
+      up: owner.name
+      views: stat.view
+      likes: stat.like
+      replies: stat.reply
+      danmaku: stat.danmaku
+      score: score
+      bvid: bvid
+      desc: desc
+      link:
+        path: bvid
+        template: "https://www.bilibili.com/video/{value}"
+    key: bvid
+
+  - code: zhihu_hot
+    name: 知乎热榜
+    url: https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=50
+    kind: hotlist
+    interval_s: 600
+    enabled: true
+    referer: https://www.zhihu.com/
+    # 匿名 401（要 Authorization），靠 engine: auto 升登录态
+    engine: auto
+    items: data
+    fields:
+      title: target.title
+      excerpt: target.excerpt
+      hot: detail_text
+      qid:
+        path: target.id
+      # 接口返回 target.id 是问题 id，拼成人能点的页面地址
+      link:
+        path: target.id
+        template: "https://www.zhihu.com/question/{value}"
+    key: title
+    note: 匿名 401，需登录态

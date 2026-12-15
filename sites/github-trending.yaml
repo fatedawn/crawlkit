@@ -1,0 +1,64 @@
+# 通用 DOM 通道示例：没有 JSON API、也不吃匿名 HTTP 的站，用登录态浏览器 + 手工 selector。
+# selector 全部经过实测（2026-12-14），命中率见各段注释。
+#
+# 关键结论：这类站不要指望自动识别。自动猜块在 Amazon 猜出 3行×873列 的垃圾，
+# 在 StackOverflow 猜出页脚，在 YouTube 猜出播放器控件。写死 selector 反而一次就对。
+
+name: github-trending
+base_url: https://github.com
+engine: bsk
+engine_opts:
+  min_interval: 1.5
+
+list_sources:
+  # 实测：article.Box-row 在 全语言/日榜/周榜/月榜 都是 13–22 行，字段 100% 命中
+  - kind: dom
+    cat: trending
+    url: /trending?since=daily
+    row: "article.Box-row"
+    wait: 4
+    fields:
+      repo:
+        sel: "h2 a"
+        attr: href
+        absolute: true
+      name: "h2 a"
+      desc: "p"
+      lang: "[itemprop=programmingLanguage]"
+      stars:
+        sel: "a[href$='/stargazers']"
+      forks:
+        sel: "a[href$='/forks']"
+      link:
+        sel: "h2 a"
+        attr: href
+        absolute: true
+
+extract:
+  # 注意：不要在这里写 github.com —— _ignored 是按前缀比的，
+  # 写了会把 https://github.com/owner/repo 整条仓库 URL 一起滤掉，repo 永远 0 命中。
+  # 要滤的是头像/CDN 这类噪音域名，不是仓库所在域本身。
+  ignore:
+    - avatars.githubusercontent.com
+    - user-images.githubusercontent.com
+    - camo.githubusercontent.com
+    - raw.githubusercontent.com
+    - github.githubassets.com
+  rules:
+    # 先把完整仓库 URL 归一成 owner/repo，再兜底匹配裸写的 owner/repo。
+    # 顺序有讲究：URL 规则在前，否则 github.com/owner 会被当成 owner/repo 匹配走。
+    - kind: repo
+      name: repo
+      pattern: 'https?://github\.com/([A-Za-z0-9][\w.\-]{0,38})/([A-Za-z0-9][\w.\-]{0,60})'
+      template: '{1}/{2}'
+    - kind: repo
+      name: repo
+      pattern: '(?<![\w./\-])([A-Za-z0-9][\w.\-]{0,38})/([A-Za-z0-9][\w.\-]{0,60})(?![\w./\-])'
+      template: '{1}/{2}'
+
+report:
+  title: GitHub Trending
+  key_days: 1
+  kinds:
+    repo:
+      title: 仓库

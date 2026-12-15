@@ -1,0 +1,57 @@
+# 通用 DOM 通道：StackOverflow 问题列表
+# 实测：不同 tab（最新/票数/python 标签）selector 完全通用，字段 100% 命中。
+# 注意 SO 有匿名 HTTP 通道（/questions?format=json），但需要 API key 才不限量；
+# 这里走 DOM 是为了验证通用通道，两者都能用。
+
+name: stackoverflow
+base_url: https://stackoverflow.com
+engine: bsk
+engine_opts:
+  min_interval: 1.5
+
+list_sources:
+  - kind: dom
+    cat: newest
+    url: /questions?tab=Newest
+    row: "#questions .s-post-summary"
+    wait: 4
+    load: next
+    next: "a[rel=next]"
+    next_wait: 3
+    pages: 2
+    fields:
+      title: ".s-post-summary--content-title a"
+      excerpt: ".s-post-summary--content-excerpt"
+      votes: ".s-post-summary--stats-item:nth-of-type(1) .s-post-summary--stats-item-number"
+      answers: ".s-post-summary--stats-item:nth-of-type(2) .s-post-summary--stats-item-number"
+      views: ".s-post-summary--stats-item:nth-of-type(3) .s-post-summary--stats-item-number"
+      tags: ".s-post-summary--meta-tags"
+      link:
+        sel: ".s-post-summary--content-title a"
+        attr: href
+        absolute: true
+
+  - kind: dom
+    cat: tagged-python
+    url: /questions/tagged/python
+    row: "#questions .s-post-summary"
+    wait: 4
+    fields:
+      title: ".s-post-summary--content-title a"
+      excerpt: ".s-post-summary--content-excerpt"
+      votes: ".s-post-summary--stats-item:nth-of-type(1) .s-post-summary--stats-item-number"
+      link:
+        sel: ".s-post-summary--content-title a"
+        attr: href
+        absolute: true
+
+extract:
+  ignore:
+    - stackoverflow.com
+    - www.stackoverflow.com
+    - stackexchange.com
+    - sstatic.net
+
+report:
+  title: StackOverflow 问题
+  key_days: 2

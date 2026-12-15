@@ -1,0 +1,77 @@
+# 通用 DOM 通道：L 站（Discourse）分类页的无限滚动版本
+#
+# 和 linuxdo.yaml 的分工：
+# - linuxdo.yaml 走 /latest.json + /t/{id}.json，拿的是结构化 JSON，正文完整，是主力通道
+# - 本文件走 DOM 无限滚动，只用一次导航就能翻到上百条列表，
+#   适合「先看全量标题做筛选」或「JSON 接口被改/被限时兜底」
+#
+# 实测：福利区滚 6 次到 180 条唯一帖子后不再增长，零重复。
+
+name: linuxdo-dom
+base_url: https://linux.do
+engine: bsk
+engine_opts:
+  cf_every: 12
+  cf_url: /latest
+  min_interval: 1.6
+
+list_sources:
+  - kind: dom
+    cat: welfare
+    url: /c/welfare/36
+    row: "tr.topic-list-item"
+    wait: 2.5
+    timeout: 25
+    # Discourse 用虚拟滚动：滚到底不加载、也没有下一页按钮。
+    # ?page=N 是服务端稳定入口，实测每页 30 条、翻 3 页无重复。
+    pages: 3
+    page_param: page
+    fields:
+      title: "a.title, .main-link a.title"
+      cat: ".badge-category__name"
+      replies: ".posts, .badge-posts"
+      views: ".views, .badge-views"
+      activity: ".activity, .post-activity"
+      link:
+        sel: "a.title, .main-link a"
+        attr: href
+        absolute: true
+
+  - kind: dom
+    cat: credit
+    url: /c/credit/106
+    row: "tr.topic-list-item"
+    wait: 2.5
+    timeout: 25
+    pages: 2
+    page_param: page
+    fields:
+      title: "a.title, .main-link a.title"
+      replies: ".posts, .badge-posts"
+      views: ".views, .badge-views"
+      link:
+        sel: "a.title, .main-link a"
+        attr: href
+        absolute: true
+
+extract:
+  base64_scan: true
+  ignore:
+    - linux.do
+    - www.linux.do
+    - cdn.ldstatic.com
+    - ldstatic.com
+    - github.com
+    - fonts.gstatic.com
+    - www.google.com
+  rules:
+    - kind: domain
+      name: api_host
+      pattern: '(?<![\w.\-])([a-z0-9][a-z0-9\-]{0,62}\.(?:com|top|io|cc|vip|net|org|app|dev|xyz|cn|me|ai|cloud|site|online|fun|link|pro))(?![\w.\-])'
+
+report:
+  title: L 站分类页（DOM 无限滚动）
+  key_days: 3
+  kinds:
+    domain:
+      title: 出现的域名
